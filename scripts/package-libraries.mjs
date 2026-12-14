@@ -21,10 +21,10 @@
 import { spawnSync } from '../host/apple/toolchain.mjs';
 import { dylibInstallNames } from '../host/apple/link.mjs';
 import { createHash } from 'node:crypto';
-import { constants, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep, toNamespacedPath } from 'node:path';
 import { pathWithin, within, WINDOWS_RESERVED_NAME } from './paths.mjs';
 import { fileDependencies } from './file-dependencies.mjs';
 import { implementationFor, moduleInterfaces } from '../js/bake/src/typescript.mjs';
@@ -182,7 +182,7 @@ function treeDigest(root) {
  * discarded. Each invocation stages and sets aside under names of its own and removes only those, and publishes
  * with a rename that leaves a view another build published in place when that one checks out. */
 function layOut(lib, file, view, placed) {
-  const parent = dirname(view);
+  const parent = toNamespacedPath(dirname(view));
   mkdirSync(parent, { recursive: true });
   const layout = { apple: appleView, linux: linuxView, windows: windowsView }[lib.kind];
   const fresh = () => { const stage = mkdtempSync(join(parent, `.view-${process.pid}-`)); try { layout(lib, file, stage); return stage; } catch (e) { rmSync(stage, { recursive: true, force: true }); throw e; } };
@@ -277,7 +277,7 @@ function escapingLink(root, within = realpathSync(root)) {
 function appleView(lib, zip, stage) {
   const unzipped = join(stage, '.unzipped');
   const r = process.platform === 'darwin' ? spawnSync('ditto', ['-x', '-k', zip, unzipped], { encoding: 'utf8' })
-    : spawnSync('python3', ['-c', EXTRACT_FRAMEWORK_ZIP, zip, unzipped], { encoding: 'utf8' });
+    : spawnSync('python3', ['-c', EXTRACT_FRAMEWORK_ZIP, toNamespacedPath(zip), unzipped], { encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`${lib.package}: its ${lib.target} library ${lib.file} is not a zip: ${(r.stderr || '').trim()}`);
   const escaped = escapingLink(unzipped);
   if (escaped) throw new Error(`${lib.package}: ${lib.file} holds a link that leaves it (${escaped})`);
@@ -303,7 +303,9 @@ function appleView(lib, zip, stage) {
   try { ids = dylibInstallNames(binary); } catch { /* the package refusal below names its binary */ }
   const expected = `@rpath/${lib.link}.framework/${inner}`;
   if (!ids.length || ids.some(id => id !== expected)) throw new Error(`${lib.package}: its ${lib.target} framework's install name is ${ids.map(id => id || 'missing (not a dynamic library)').join(', ') || 'missing (not a dynamic library)'}; an embedded framework is named ${expected} (link it with -install_name ${expected})`);
-  symlinkSync(`${lib.link}.framework/${lib.link}`, join(stage, `lib${lib.link}.dylib`));
+  const dylib = join(stage, `lib${lib.link}.dylib`);
+  if (process.platform === 'win32') linkSync(binary, dylib);
+  else symlinkSync(`${lib.link}.framework/${lib.link}`, dylib);
   rmSync(unzipped, { recursive: true, force: true });
 }
 
@@ -327,7 +329,11 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
             with archive.open(info) as source, path.open('wb') as target: shutil.copyfileobj(source, target)
             path.chmod(stat.S_IMODE(mode) or 0o644)
     for info, path, mode in entries:
-        if stat.S_ISLNK(mode): os.symlink(os.fsdecode(archive.read(info)), path)
+        if stat.S_ISLNK(mode):
+            target = os.fsdecode(archive.read(info))
+            if not (path.parent / target).resolve().is_relative_to(root.resolve()):
+                sys.exit("archive holds a link that leaves it: " + info.filename)
+            os.symlink(target, path)
 `;
 
 /** The library for the app's build for `target`, fetched and checked; null when the app's dependencies declare

@@ -63,12 +63,17 @@ test('an iOS xcframework is selected and laid out on every build host, retaining
     const path = join(scratch, `${label}.xcframework.zip`); writeFileSync(path, bytes);
     return fixture(label, declares(pathToFileURL(path).href, bytes, 'vault', target));
   };
-  const cache = join(scratch, 'cache-portable-ios');
+  // The digest and framework slice can take an ordinary Windows path past MAX_PATH.
+  const cache = join(scratch, 'cache-portable-ios', 'nested-'.repeat(12));
   const app = zipped('portable-ios');
   const library = prepareLibrary(app, target, { cache, ...quiet });
   expect(library.kind).toBe('apple');
   expect(readFileSync(join(library.placed, 'vault'))).toEqual(binary);
-  expect(readFileSync(join(library.view, 'libvault.dylib'))).toEqual(binary);
+  const alias = join(library.view, 'libvault.dylib');
+  expect(readFileSync(alias)).toEqual(binary);
+  writeFileSync(alias, 'damaged');
+  prepareLibrary(app, target, { cache, ...quiet });
+  expect(readFileSync(alias)).toEqual(binary);
   const wrong = Buffer.from(binary); wrong.write('bad', 56);
   expect(refusal(() => prepareLibrary(zipped('wrong-ios-name', wrong), target, { cache, ...quiet }))).toContain('framework\'s install name is bad');
   const fat = Buffer.alloc(48);
