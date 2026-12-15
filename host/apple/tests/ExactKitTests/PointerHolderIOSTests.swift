@@ -709,5 +709,29 @@ final class PointerHolderIOSTests: XCTestCase {
             }
         }
     }
+
+    private final class StampObserver: TouchStampRecognizer {
+        // A unit test gives UIKit no system touch sequence, so UIKit keeps no state it is set to: this one does.
+        private var recorded = UIGestureRecognizer.State.possible
+        override var state: UIGestureRecognizer.State { get { recorded } set { recorded = newValue } }
+    }
+
+    func testScrollTouchStampFinishesWhenTheLastFingerEndsOrIsCancelled() {
+        let view = UIView()
+        for cancelled in [false, true] {
+            let observer = StampObserver(), pan = UIPanGestureRecognizer()
+            let first = MockTouch(view, at: .zero), second = MockTouch(view, at: .zero)
+            let event = MockEvent([first, second])
+            observer.touchesBegan([first, second], with: event)
+            first.mockPhase = .ended
+            observer.touchesEnded([first], with: event)
+            XCTAssertEqual(observer.state, .possible, "another finger is still down")
+            second.mockPhase = cancelled ? .cancelled : .ended
+            if cancelled { observer.touchesCancelled([second], with: event) } else { observer.touchesEnded([second], with: event) }
+            XCTAssertEqual(observer.state, .failed, "the observer finishes so UIKit resets the scroll view's pan after a Home gesture cancels the touch")
+            XCTAssertFalse(observer.canPrevent(pan))
+            XCTAssertFalse(observer.canBePrevented(by: pan))
+        }
+    }
 }
 #endif
