@@ -532,11 +532,12 @@ package final class Runtime {
     }
     /// Boot from plan bytes (the dev loop's restart; LLP 1007 §6): state
     /// carried — transactional, so a refused candidate leaves the running
-    /// app exactly as it was. A `guest` is a page's `exact-app`, booted from its plan alone (LLP 1031.001 D2).
-    package func bootPlan(_ bytes: Data, width: CGFloat, height: CGFloat, guest: Bool = false) -> Batch {
+    /// app exactly as it was. A `guest` is a page's `exact-app`, booted from its plan and its TypeScript's module
+    /// receipt and bytecode, both empty for a Contract app (LLP 1031.001 D2, D7).
+    package func bootPlan(_ bytes: Data, width: CGFloat, height: CGFloat, guest: (receipt: Data, logic: Data)? = nil) -> Batch {
         let batch = on { () -> Batch in
+            if let guest { _ = write(bytes + guest.receipt + guest.logic); return replaced(read(exact_boot_guest(rt, bytes.count, guest.receipt.count, guest.logic.count, Float(width), Float(height)))) }
             let n = write(bytes)
-            if guest { return replaced(read(exact_boot_guest(rt, n, Float(width), Float(height)))) }
             return replaced(read(withAssetRoot { exact_boot_plan(rt, n, Float(width), Float(height), $0, $1) }))
         }
         return islands(batch)
