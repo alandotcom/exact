@@ -755,11 +755,12 @@ class TouchStampRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
     }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { finish(event) }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { finish(event) }
-    /// Fails once every touch of the sequence is up. Left `.possible`, it keeps UIKit from resetting the scroll view's
-    /// pan after a system gesture (the Home indicator's) cancels the touch, and the scroller takes no drag until it
-    /// leaves the window.
+    // UIKit needs this observer to fail before it can reset the pan after a Home gesture.
+    // A touch on a sibling view can outlast ours without sending us another callback.
     private func finish(_ event: UIEvent) {
-        if event.allTouches?.allSatisfy({ $0.phase == .ended || $0.phase == .cancelled }) ?? true { state = .failed }
+        if event.touches(for: self)?.allSatisfy({ $0.phase == .ended || $0.phase == .cancelled }) ?? true {
+            state = .failed
+        }
     }
     override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
     override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
